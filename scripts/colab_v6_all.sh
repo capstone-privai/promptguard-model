@@ -5,9 +5,13 @@
 #
 #   bash scripts/colab_v6_all.sh [STEP ...]        # default: every step below, in this order
 #
+#   v6-mmbert-base             span model, mmBERT-base, resumable across runtimes (scripts/colab_token_span.sh)
 #   verifier-prepare           detector candidates on the v6 span rows (CPU; scripts/colab_verifier.sh prepare v6)
 #   verifier-v6-mmbert-small   verifier, mmBERT-small, then the validation policy comparison
-#   v6-mmbert-base             span model, mmBERT-base, resumable across runtimes (scripts/colab_token_span.sh)
+#
+# The span model goes first: during its training Drive holds its checkpoint (~3.7 GB) and best epoch (~1.2 GB), and
+# the 15 GB Drive has room for those or for the verifier's files, not for both. The notebook must run
+# google.colab.auth.authenticate_user() before starting the chain (old checkpoints are deleted through the Drive API).
 #
 # The same chain as scripts/colab_tc_all.sh (v1) with the v6 data, configs and Drive folders. A finished step is
 # skipped, so after a runtime reset the same command carries on; the span step resumes from its last finished epoch
@@ -21,7 +25,7 @@
 set -uo pipefail
 DRIVE=${DRIVE_DIR:-/content/drive/MyDrive/promptguard-runs}
 export DRIVE_DIR=$DRIVE PYTHONPATH=src USE_TF=0
-ALL=(verifier-prepare verifier-v6-mmbert-small v6-mmbert-base)
+ALL=(v6-mmbert-base verifier-prepare verifier-v6-mmbert-small)
 steps=("$@"); [ ${#steps[@]} -gt 0 ] || steps=("${ALL[@]}")
 for s in "${steps[@]}"; do
   printf '%s\n' "${ALL[@]}" | grep -qx -- "$s" || { echo "unknown step: $s" >&2; exit 2; }
