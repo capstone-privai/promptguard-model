@@ -21,6 +21,11 @@
 #   bash scripts/colab_verifier.sh train tc-mmbert-small # configs/verifier-traj-combined-mmbert-small.yaml, then:
 #                                                        # system tc-mmbert-small (results in verifier-traj-combined-...)
 #
+# Trajectory-train-combined v6, the fourth training set (label policy A; validation only, as for tc):
+#   bash scripts/colab_verifier.sh prepare v6            # the same pinned detector on runs/data/span-traj-combined-v6
+#   bash scripts/colab_verifier.sh train v6-mmbert-small # configs/verifier-traj-combined-v6-mmbert-small.yaml, then:
+#                                                        # system v6-mmbert-small (results in verifier-traj-combined-v6-...)
+#
 # DRIVE_DIR (default /content/drive/MyDrive/promptguard-runs) keeps results; DETECTOR_DIR (default
 # ../promptguard-claude-demoV0) is the PromptGuard checkout whose detector makes the candidates (cloned if missing).
 # The candidate data holds values: it stays under runs/ and in DRIVE_DIR, like the source zip, and is never committed.
@@ -43,6 +48,10 @@ case $m in
     DATA=runs/data/verifier-traj-combined-v1
     SAVED=$DRIVE/data-verifier-traj-combined-v1
     NAME=traj-combined-${m#tc-} ;;
+  v6|v6-*)
+    DATA=runs/data/verifier-traj-combined-v6
+    SAVED=$DRIVE/data-verifier-traj-combined-v6
+    NAME=traj-combined-v6-${m#v6-} ;;
 esac
 DETECTOR_COMMIT=668c2c1e107aff596c07f3dd5e520ba76b0fbdf0  # the detector the CredData-trajectory candidates came from
 GITLEAKS_VERSION=8.30.1
@@ -54,12 +63,12 @@ case $cmd in
   prepare)
     if [ -d "$DATA" ]; then echo "$DATA exists"
     elif [ -d "$SAVED" ]; then mkdir -p runs/data && cp -r "$SAVED" "$DATA" && echo "restored $DATA from $SAVED"
-    elif [ "$m" = np ] || [ "$m" = tc ]; then
-      if [ "$m" = np ]; then
-        bash scripts/colab_prepare_creddata_np_traj.sh; SPAN=runs/data/span-creddata-np-traj-v1
-      else
-        bash scripts/colab_prepare_traj_combined.sh; SPAN=runs/data/span-traj-combined-v1
-      fi
+    elif [ "$m" = np ] || [ "$m" = tc ] || [ "$m" = v6 ]; then
+      case $m in
+        np) bash scripts/colab_prepare_creddata_np_traj.sh; SPAN=runs/data/span-creddata-np-traj-v1 ;;
+        tc) bash scripts/colab_prepare_traj_combined.sh; SPAN=runs/data/span-traj-combined-v1 ;;
+        v6) bash scripts/colab_prepare_traj_combined_v6.sh; SPAN=runs/data/span-traj-combined-v6 ;;
+      esac
       DET=${DETECTOR_DIR:-runs/detector-668c2c1}
       if [ ! -d "$DET" ]; then
         git clone -q https://github.com/capstone-privai/promptguard-claude-demoV0 "$DET"
@@ -83,8 +92,8 @@ case $cmd in
       gitleaks version
       python scripts/prepare_verifier_candidates.py --detector "$DET" --data "$SPAN" --out "$DATA"
       # NP: the CredData rows are unchanged, so their train and validation candidates must be the earlier build's.
-      # (tc relabels the CredData rows, so their candidates' labels may differ; the detector is the same pinned one.)
-      [ "$m" = tc ] || python - "$DATA" <<'EOF'
+      # (tc and v6 relabel the CredData rows, so their candidates' labels may differ; the detector is the same pinned one.)
+      [ "$m" = tc ] || [ "$m" = v6 ] || python - "$DATA" <<'EOF'
 import gzip, json, sys
 from collections import Counter
 seen = Counter()
@@ -142,7 +151,7 @@ EOF
       --threshold "$(threshold "$OUT")" --split validation | tee "$OUT/system_validation.json"
     ;;
   test)
-    case $m in np-*|tc-*) echo "$m: NP models are scored on validation only; the NP test is the team's hold-out" >&2; exit 2 ;; esac
+    case $m in np-*|tc-*|v6-*) echo "$m: NP models are scored on validation only; the NP test is the team's hold-out" >&2; exit 2 ;; esac
     OUT=$DRIVE/verifier-$NAME
     [ -e "$OUT/final" ] && { echo "$OUT/final exists: test was already scored" >&2; exit 2; }
     python scripts/final_evaluate.py --data "$DATA/ambiguous/candidates.jsonl.gz" --run "$OUT" --output "$OUT/final"
