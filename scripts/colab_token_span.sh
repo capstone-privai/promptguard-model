@@ -96,12 +96,14 @@ case $m in
         resume=()
         if [ -f "$OUT/last/state.json" ]; then resume=(--resume); else need 4.8; rm -rf "$LOCAL" "$OUT/best"; fi
         mkdir -p "$OUT"
+        # save_every_minutes: a mid-epoch checkpoint every hour (only when it fits beside the old one), so a runtime
+        # reclaimed mid-epoch loses at most an hour.
         # drive_release: an old checkpoint or best epoch that the new one does not fit beside is deleted permanently
         # through the Drive API (the notebook must run google.colab.auth.authenticate_user() before starting this);
         # a copy removed through the mount would sit in the Drive trash and keep counting against the quota.
         python scripts/token_span.py train --config "$CONFIG" --set output_dir="$LOCAL" --set checkpoint_dir="$OUT/last" \
           --set checkpoint_staging="$LOCAL_ROOT/ckpt-staging/$(run_name "$m")" --set best_dir="$OUT/best" \
-          --set drive_release=true "${resume[@]}" "${@:2}" 2>&1 | grep --line-buffered -v -i warn \
+          --set drive_release=true --set save_every_minutes="${SAVE_EVERY_MINUTES:-60}" "${resume[@]}" "${@:2}" 2>&1 | grep --line-buffered -v -i warn \
           | tee -a "$DRIVE/token-span-$(run_name "$m").log"
         e=$(python -c "import json; print(json.load(open('$LOCAL/selection.json'))['selected']['epoch'])")
         cp "$LOCAL"/{history.json,run.json,config.json,progress.jsonl} "$OUT/"
