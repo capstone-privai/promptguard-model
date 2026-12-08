@@ -24,6 +24,12 @@ For a full fine-tune that outlives a runtime, `checkpoint_dir` and `best_dir` ca
   Drive never holds two checkpoints at once.
 - `best_dir`: the weights of the best epoch so far (the epoch `selection.json` would choose), replaced when a later
   epoch becomes best, so the chosen epoch survives the runtime that trained it.
+- `drive_release: true`: a replaced checkpoint or best epoch is deleted permanently through the Drive API
+  (token_span.drive.release) instead of going to the Drive trash, where it would keep counting against the quota.
+  When the new copy fits beside the old one it is written first and the old one released after, so a runtime that
+  ends mid-swap still leaves a whole checkpoint. Without API access the old copy goes through the trash.
+- `save_every_minutes` with a staged checkpoint: mid-epoch saves happen only when the new copy fits beside the old
+  one (never the release-first swap); otherwise they are skipped and the epoch-end save is the fallback.
 """
 import json
 import math
@@ -309,11 +315,24 @@ def room_for(directory, nbytes):
     return shutil.disk_usage(parent).free > nbytes * 1.05 + 2**26
 
 
-def save_checkpoint(directory, model, optimizer, scheduler, scaler, state, staging=None):
+def remove_tree(directory):
+    for p in Path(directory).iterdir():
+        p.unlink()
+    Path(directory).rmdir()
+
+
+def save_checkpoint(directory, model, optimizer, scheduler, scaler, state, staging=None, release=None,
+                    release_first=True):
     """Write the checkpoint next to `directory` and swap it in. With `staging` (a local folder) it is written there,
     the old checkpoint is removed, and the new one is copied in: `directory` never holds two checkpoints, but a crash
     between the removal and the copy leaves none (training then starts over). With `staging`, a checkpoint that does
-    not fit is skipped and the old one kept; returns False then."""
+    not fit is skipped and the old one kept; returns False then.
+
+    `release(directory)` (token_span.drive.release) deletes the old copy permanently instead of through the Drive
+    trash. When the new checkpoint fits beside the old one it is copied in first (as `<name>.part`, marked COMPLETE),
+    then the old one is released and the new one renamed into place, so a crash at any point leaves a whole
+    checkpoint (`train` adopts a COMPLETE `.part` on resume). When it does not fit, the old one is released first
+    (the crash window above) unless `release_first` is False, in which case the save is skipped."""
     directory = Path(directory)
     tmp = Path(staging) if staging else directory.with_name(directory.name + '.tmp')
     if staging and tmp.exists():
@@ -327,7 +346,25 @@ def save_checkpoint(directory, model, optimizer, scheduler, scaler, state, stagi
     for p in tmp.iterdir():
         if p.stat().st_size == 0:
             raise OSError(f'{p} was written empty (disk full?)')
-    if staging and not room_for(directory, sum(p.stat().st_size for p in tmp.iterdir())):
+    size = sum(p.stat().st_size for p in tmp.iterdir())
+    if staging and release is not None and directory.exists():
+        part = directory.with_name(directory.name + '.part')
+        if part.exists():
+            shutil.rmtree(part)
+        if room_for(directory, size):
+            shutil.copytree(tmp, part)
+            (part / 'COMPLETE').write_text('')
+            if not release(directory):
+                remove_tree(directory)
+            part.rename(directory)
+            (directory / 'COMPLETE').unlink()
+            shutil.rmtree(tmp)
+            return True
+        if not release_first:
+            shutil.rmtree(tmp)
+            return False
+        release(directory)
+    if staging and not room_for(directory, size):
         shutil.rmtree(tmp)
         return False
     if directory.exists():
@@ -339,7 +376,9 @@ def save_checkpoint(directory, model, optimizer, scheduler, scaler, state, stagi
         if part.exists():
             shutil.rmtree(part)
         shutil.copytree(tmp, part)
+        (part / 'COMPLETE').write_text('')
         part.rename(directory)
+        (directory / 'COMPLETE').unlink()
         shutil.rmtree(tmp)
     else:
         tmp.rename(directory)
@@ -356,10 +395,23 @@ def chosen_epoch(history):
     return max(history, key=lambda h: ((h['selected']['f2'] or 0), (h['selected']['precision'] or 0), -h['epoch']))
 
 
-def save_best(model, tokenizer, directory, epoch, nbytes=None):
+def save_best(model, tokenizer, directory, epoch, nbytes=None, release=None):
     """Replace `directory` with this epoch's weights (removed first, so it never holds two copies) and its number.
-    With `nbytes` (the size of the weights), weights that do not fit are skipped and the old ones kept; returns False."""
+    With `nbytes` (the size of the weights), weights that do not fit are skipped and the old ones kept; returns False.
+    `release(directory)`, when given, frees the old weights' room first if the new ones do not fit beside them."""
     directory = Path(directory)
+    if nbytes is not None and release is not None and directory.exists() and room_for(directory, nbytes):
+        part = directory.with_name(directory.name + '.part')  # the new weights first, then the old ones go
+        if part.exists():
+            shutil.rmtree(part)
+        save_weights(model, tokenizer, part)
+        write_json(part / 'epoch.json', dict(epoch=epoch))
+        if not release(directory):
+            shutil.rmtree(directory)
+        part.rename(directory)
+        return True
+    if nbytes is not None and release is not None and directory.exists() and not room_for(directory, nbytes):
+        release(directory)
     if nbytes is not None and not room_for(directory, nbytes):
         return False
     part = directory.with_name(directory.name + '.part')
@@ -409,6 +461,11 @@ def train(config, resume=False, log=print):
     weights = torch.tensor(config['class_weights'], dtype=torch.float32, device=device)
     loss_fn = torch.nn.CrossEntropyLoss(weight=weights, ignore_index=-100)
     state = dict(epoch=0, batch=0, step=0, history=[], loss_sum=0.0, loss_batches=0)
+    part = ckpt.with_name(ckpt.name + '.part')
+    if resume and not (ckpt / 'state.json').exists() and (part / 'COMPLETE').exists():
+        part.rename(ckpt)  # the runtime ended after the old checkpoint was released and before the swap
+        (ckpt / 'COMPLETE').unlink()
+        log(json.dumps(dict(event='adopted_complete_part', path=str(ckpt))))
     if resume and (ckpt / 'state.json').exists():
         saved = torch.load(ckpt / 'checkpoint.pt', map_location='cpu', weights_only=False)
         named = dict(model.named_parameters())
@@ -440,6 +497,10 @@ def train(config, resume=False, log=print):
     progress = open(out / 'progress.jsonl', 'a')
     last_save = time.perf_counter()
     staging = config.get('checkpoint_staging')
+    release = None
+    if config.get('drive_release'):
+        from privai_model.token_span.drive import release as drive_release
+        release = lambda directory: drive_release(directory, log=log)
     # The patience check also covers a resume from the checkpoint saved just before an early stop.
     while state['epoch'] < config['epochs'] and stale < config.get('patience', config['epochs']):
         epoch = state['epoch']
@@ -478,7 +539,9 @@ def train(config, resume=False, log=print):
             if config.get('save_every_minutes') and time.perf_counter() - last_save >= 60 * config['save_every_minutes']:
                 due = True
             if due:
-                if not save_checkpoint(ckpt, model, optimizer, scheduler, scaler, state, staging):
+                # Mid-epoch saves only take the safe swap (new copy beside the old one); without room they are skipped.
+                if not save_checkpoint(ckpt, model, optimizer, scheduler, scaler, state, staging, release,
+                                       release_first=False):
                     log(json.dumps(dict(event='checkpoint_not_saved', step=state['step'], reason='no room')))
                 last_save = time.perf_counter()
         predictions = predict(model, tokenizer, val_rows, config['max_length'], config['stride'], device, amp,
@@ -503,10 +566,10 @@ def train(config, resume=False, log=print):
         # stays in output_dir, and on Drive a replaced copy goes to the trash, where it still counts against the quota.
         if config.get('best_dir') and chosen_epoch(state['history'])['epoch'] == epoch + 1 and not (done and staging):
             size = sum(f.stat().st_size for f in (out / f'epoch-{epoch + 1}').iterdir()) if staging else None
-            if not save_best(model, tokenizer, config['best_dir'], epoch + 1, size):
+            if not save_best(model, tokenizer, config['best_dir'], epoch + 1, size, release):
                 log(json.dumps(dict(event='best_not_saved', epoch=epoch + 1, reason='no room in best_dir')))
         if not (done and staging):
-            if not save_checkpoint(ckpt, model, optimizer, scheduler, scaler, state, staging):
+            if not save_checkpoint(ckpt, model, optimizer, scheduler, scaler, state, staging, release):
                 log(json.dumps(dict(event='checkpoint_not_saved', epoch=epoch + 1, reason='no room in checkpoint_dir')))
         if stale >= config.get('patience', config['epochs']):
             break

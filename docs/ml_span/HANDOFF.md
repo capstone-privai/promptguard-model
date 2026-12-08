@@ -9,8 +9,10 @@
 | NP 데이터로 재학습: verifier mmBERT-small·base, span mmBERT-small·base | 완료, main에 머지 (#36–#39) | `models/*-creddata-np-mmbert-*` |
 | NP pilot B+CredData+NP, 양방향 Qwen 0.5B·1.5B | 하지 않음(사용자가 대상을 줄임, #40) | — |
 | 세 번째 데이터 verifier mmBERT-small | 완료, main에 머지 (#41) | `models/verifier-traj-combined-mmbert-small` |
-| 세 번째 데이터 span mmBERT-base | **epoch 3까지 끝남, epoch 4 남음**(두 번째 run) | Drive `token-span-traj-combined-mmbert-base/` |
+| 세 번째 데이터 span mmBERT-base | 완료. GitHub LFS 한도 때문에 올리지 않음(v6가 대신함) | Drive `publish-tc/span-traj-combined-mmbert-base.tar` |
 | 런타임을 넘어 이어 학습하는 코드 | 완료, main에 머지 (#42) | `src/privai_model/token_span/train.py` |
+| 네 번째 데이터(v6) span mmBERT-base, verifier mmBERT-small | 완료 (12-08). 결과는 [TRAJ_COMBINED_V6.md](TRAJ_COMBINED_V6.md) | `models/span-traj-combined-v6-mmbert-base`, `models/verifier-traj-combined-v6-mmbert-small` |
+| v6와 v1 span 모델을 같은 validation으로 비교 | 남음. Colab GPU 할당량이 바닥나 미룸. 노트북 맨 위 셀이 비교를 돌림 | Drive `v5-v6-span-compare.json`(만들어질 곳) |
 
 **앞으로 학습하는 모델은 verifier mmBERT-small과 span mmBERT-base 두 개뿐입니다**(사용자 지시, 11-27).
 

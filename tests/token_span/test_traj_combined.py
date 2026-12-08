@@ -91,7 +91,7 @@ def test_colab_scripts_parse(script):
 @pytest.mark.parametrize('script', ['colab_token_span.sh', 'colab_verifier.sh'])
 def test_test_scoring_refuses_tc_models(script):
     text = (ROOT / 'scripts' / script).read_text()
-    assert 'np-*|tc-*) echo' in text
+    assert 'np-*|tc-*|v6-*) echo' in text
 
 
 def test_tc_names_map_to_the_new_configs():

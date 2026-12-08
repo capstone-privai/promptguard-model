@@ -1,0 +1,67 @@
+{
+  "schema_version": "ml-span-bundle-v1",
+  "max_length": 512,
+  "stride": 128,
+  "threshold": 0.781941170262784,
+  "threshold_source": "token-span selection.json: exact-span F2 on validation at every observed span score, precision tie-break, earlier epoch on ties",
+  "best_epoch": 3,
+  "bidirectional": false,
+  "torch_dtype": "float32",
+  "backbone": "jhu-clsp/mmBERT-base",
+  "revision": "c5955035435e2bf121cde7f3c8863ef52ff35d82",
+  "label_mapping": {
+    "0": "O",
+    "1": "B-SECRET",
+    "2": "I-SECRET"
+  },
+  "weights": "full-fine-tune",
+  "training": {
+    "torch_dtype": "float32",
+    "load_in_4bit": false,
+    "autocast": "float16",
+    "lora": null,
+    "seed": 110,
+    "epochs_run": 4,
+    "gpu": "Tesla T4",
+    "torch": "2.14.1+cu130"
+  },
+  "validation": {
+    "rows": 13270,
+    "tp": 2700,
+    "fp": 521,
+    "fn": 327,
+    "precision": 0.8382489909965849,
+    "recall": 0.8919722497522299,
+    "f2": 0.8806836714723726
+  },
+  "source_run": "token-span-traj-combined-v6-mmbert-base",
+  "production_ready": false,
+  "half_storage": {
+    "dtype": "float16",
+    "computed_in": "float32 (the loaders upcast)",
+    "source_weights_sha256": "1650a6f4297448807fbaac5a47ec342c05510672856b2d9a1dca1c265b709e11",
+    "note": "model.safetensors floating tensors rounded to float16 to halve the size; everything else as trained",
+    "check": {
+      "kind": "span",
+      "validation": "runs/data/span-traj-combined-v6/validation.jsonl",
+      "rows": 13270,
+      "source": {
+        "tp": 2700,
+        "fp": 522,
+        "fn": 327,
+        "precision": 0.8379888268156425,
+        "recall": 0.8919722497522299,
+        "f2": 0.8806262230919765
+      },
+      "threshold": 0.781941170262784,
+      "halved": {
+        "tp": 2700,
+        "fp": 522,
+        "fn": 327,
+        "precision": 0.8379888268156425,
+        "recall": 0.8919722497522299,
+        "f2": 0.8806262230919765
+      }
+    }
+  }
+}

@@ -114,3 +114,64 @@ def test_a_save_that_does_not_fit_is_skipped_and_the_old_copy_kept(tmp_path, mon
     assert json.loads((drive / 'state.json').read_text()) == dict(epoch=1) and not staging.exists()
     assert ts.save_best(Saves('model2'), Saves('tok'), tmp_path / 'drive' / 'best', 2, nbytes=100) is False
     assert json.loads((tmp_path / 'drive' / 'best' / 'epoch.json').read_text()) == dict(epoch=1)
+
+
+class Releases:
+    """A fake token_span.drive.release that records calls and deletes the folder (as the Drive API would)."""
+    def __init__(self, ok=True):
+        self.calls, self.ok = [], ok
+
+    def __call__(self, directory):
+        self.calls.append(Path(directory).name)
+        if self.ok:
+            import shutil
+            shutil.rmtree(directory)
+        return self.ok
+
+
+def test_with_room_the_new_checkpoint_is_written_before_the_old_one_is_released(tmp_path, monkeypatch):
+    model, optimizer, scheduler, scaler = parts()
+    drive, staging = tmp_path / 'drive' / 'last', tmp_path / 'stage'
+    release = Releases()
+    assert ts.save_checkpoint(drive, model, optimizer, scheduler, scaler, dict(epoch=1), staging, release)
+    seen = {}
+
+    def check(directory):  # at release time the new copy is already whole beside the old one
+        part = Path(directory).with_name('last.part')
+        seen['part'] = sorted(p.name for p in part.iterdir())
+        return release(directory)
+
+    assert ts.save_checkpoint(drive, model, optimizer, scheduler, scaler, dict(epoch=2), staging, check)
+    assert seen['part'] == ['COMPLETE', 'checkpoint.pt', 'state.json']
+    assert sorted(p.name for p in drive.iterdir()) == ['checkpoint.pt', 'state.json']
+    assert json.loads((drive / 'state.json').read_text()) == dict(epoch=2)
+    assert not drive.with_name('last.part').exists() and not staging.exists()
+
+
+def test_without_room_a_mid_epoch_save_is_skipped_rather_than_releasing_first(tmp_path, monkeypatch):
+    model, optimizer, scheduler, scaler = parts()
+    drive, staging = tmp_path / 'drive' / 'last', tmp_path / 'stage'
+    assert ts.save_checkpoint(drive, model, optimizer, scheduler, scaler, dict(epoch=1), staging)
+    monkeypatch.setattr(ts, 'room_for', lambda d, n: False)
+    release = Releases()
+    assert ts.save_checkpoint(drive, model, optimizer, scheduler, scaler, dict(epoch=1, batch=9), staging, release,
+                              release_first=False) is False
+    assert release.calls == [] and json.loads((drive / 'state.json').read_text()) == dict(epoch=1)
+
+
+def test_a_failed_release_falls_back_to_removing_the_old_copy(tmp_path):
+    model, optimizer, scheduler, scaler = parts()
+    drive, staging = tmp_path / 'drive' / 'last', tmp_path / 'stage'
+    assert ts.save_checkpoint(drive, model, optimizer, scheduler, scaler, dict(epoch=1), staging)
+    assert ts.save_checkpoint(drive, model, optimizer, scheduler, scaler, dict(epoch=2), staging, Releases(ok=False))
+    assert json.loads((drive / 'state.json').read_text()) == dict(epoch=2)
+
+
+def test_best_with_room_writes_the_new_weights_before_releasing_the_old(tmp_path):
+    best = tmp_path / 'best'
+    ts.save_best(Saves('model1'), Saves('tok'), best, 1)
+    release = Releases()
+    assert ts.save_best(Saves('model2'), Saves('tok'), best, 2, nbytes=10, release=release)
+    assert release.calls == ['best'] and json.loads((best / 'epoch.json').read_text()) == dict(epoch=2)
+    assert sorted(p.name for p in best.iterdir()) == ['epoch.json', 'model2.bin', 'tok.bin']
+    assert not (tmp_path / 'best.part').exists()
