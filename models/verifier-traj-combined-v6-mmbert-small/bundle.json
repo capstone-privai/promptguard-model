@@ -1,0 +1,53 @@
+{
+  "schema_version": "model-bundle-v1",
+  "model_version": "verifier-traj-combined-v6-mmbert-small-v0",
+  "backbone": "jhu-clsp/mmBERT-small",
+  "revision": "abc32620dd4f6ab06f5fbe905dc25f310618e09f",
+  "resolved_revision": "abc32620dd4f6ab06f5fbe905dc25f310618e09f",
+  "window_size": 256,
+  "seed": 42,
+  "best_epoch": 3,
+  "thresholds": {
+    "0.95": 0.9999496936798096,
+    "0.99": 0.05291673541069031
+  },
+  "deployment_recall_target": 0.99,
+  "dataset_fingerprint": "4db78d3664029ea48f63487e1a11df97aeb5ae8867918dac1a080c750303062e",
+  "provisional_records": 0,
+  "torch_version": "2.14.1+cu130",
+  "transformers_version": "4.57.6",
+  "python": "3.13.16",
+  "device": "cuda",
+  "candidate_truncation_counts": {
+    "train": 46,
+    "validation": 0
+  },
+  "character_features": false,
+  "feature_dimension": 0,
+  "feature_spec": null,
+  "threshold_status": "validation_selected",
+  "half_storage": {
+    "dtype": "float16",
+    "computed_in": "float32 (the loaders upcast)",
+    "source_weights_sha256": "cb31e7d55550056f481f525ae45afc5740b4648b58c1e12998b0ac49244d11f5",
+    "note": "model.safetensors floating tensors rounded to float16 to halve the size; everything else as trained",
+    "check": {
+      "kind": "verifier",
+      "candidates": "runs/data/verifier-traj-combined-v6/ambiguous/candidates.jsonl.gz",
+      "validation_candidates": 1912,
+      "threshold": 0.05291673541069031,
+      "source": {
+        "masked": 891,
+        "true_masks": 794,
+        "missed_masks": 8
+      },
+      "halved": {
+        "masked": 891,
+        "true_masks": 794,
+        "missed_masks": 8
+      },
+      "decisions_changed": 0,
+      "max_abs_p_mask_change": 0.013206243515014648
+    }
+  }
+}
